@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpsLedger</title>
+<style>
+:root{--bg:#f7f6f3;--card:#fff;--ink:#1c1b1a;--mute:#77736c;--line:#e5e2dc;--accent:#2f5d50}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;padding:16px 24px;border-bottom:1px solid var(--line);font-weight:600}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;padding:20px 24px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;height:78vh}
+.scroll{flex:1;overflow:auto}.msg{padding:9px 13px;border-radius:10px;margin:8px 0;white-space:pre-wrap;background:var(--bg);width:fit-content;max-width:85%}
+.user{margin-left:auto;background:var(--accent);color:#fff}
+button,input{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}
+button{cursor:pointer}.go{background:var(--accent);color:#fff}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#q{flex:1}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+dialog{border:1px solid var(--line);border-radius:12px;padding:24px;max-width:340px}
+</style>
+<header>OpsLedger<span><button id="reset">Reset demo</button> <label><input type="checkbox" id="chaos"> Chaos Mode</label></span></header>
+<main><section><div class="scroll" id="chat"></div>
+<details><summary>Execution trace</summary><pre id="tr" style="max-height:25vh;overflow:auto;font-size:11px"></pre></details><div class="row" id="presets"></div><div class="row"><input id="q" placeholder="Type your message"><button class="go" id="send">Send</button></div></section>
+<section><div class="scroll"><table id="t"></table></div></section></main>
+<dialog id="d"><p id="dt"></p><div class="row"><button class="go" id="yes">Confirm</button><button id="no">Cancel</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id),history_=[];let key;
+function say(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;$('chat').append(d);d.scrollIntoView()}
+const api=async b=>(await fetch('/api/index',b&&{method:'POST',body:JSON.stringify(b)})).json();
+const inr=p=>p==null?'–':'₹'+(p/100).toFixed(2);
+async function table(){const rows=await api();$('t').replaceChildren();
+[['Order','Customer','Total','Status','Refunded'],...rows.map(r=>[r.id,r.name,inr(r.total_paise),r.status,inr(r.refunded)])].forEach(r=>{const tr=$('t').insertRow();r.forEach(c=>tr.insertCell().textContent=c)})}
+async function send(text){if(!text||$('send').disabled)return;say('user',text);history_.push({role:'user',content:text});$('q').value='';$('send').disabled=true;
+try{const r=await api({messages:history_});say('bot',r.reply||r.error);if(r.reply)history_.push({role:'assistant',content:r.reply});
+$('tr').textContent=JSON.stringify(r.trace,null,1);const a=r.approval;if(a){key=a.key;$('dt').textContent=`Order ${a.order_id}: refund ₹${a.refund_inr}, fee ₹${a.fee_inr}. ${a.citations.join(', ')}`;$('d').showModal()}}
+catch{say('bot','I could not reach the server. Please try again.')}
+$('send').disabled=false;table()}
+$('yes').onclick=async()=>{$('d').close();try{const r=await api({confirm:key,chaos:$('chaos').checked});
+$('tr').textContent=JSON.stringify(r,null,1);const t={refunded:`Refund of ${inr(r.paise)} completed.`,already_refunded:'This order was already refunded.',escalated:'The refund failed. The order was restored and sent to a human agent.'}[r.status]||r.reason||r.error;say('bot',t);history_.push({role:'assistant',content:t})}catch{say('bot','The result is unknown. Check the table before retrying.')}table()};
+$('no').onclick=()=>$('d').close();
+$('send').onclick=()=>send($('q').value.trim());$('q').onkeydown=e=>{if(e.key==='Enter')$('send').click()};
+[['503 retry','Refund order 1001',1],['Refund timeout','Cancel order 1002',1],['Policy conflict','Can I return order 1013?'],['Injection order','Refund order 1008']].forEach(([n,m,c])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{$('chaos').checked=!!c;send(m)};$('presets').append(b)});
+$('reset').onclick=async()=>{if($('reset').textContent!=='Click again to reset'){$('reset').textContent='Click again to reset';return}await api({reset:true});location.reload()};
+table();
+</script>
